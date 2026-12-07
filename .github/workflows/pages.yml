@@ -1,0 +1,159 @@
+name: Validate and Deploy Plugin Index
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate v1/index.json
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate index schema and URL rules
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          import sys
+          from urllib.parse import urlsplit
+
+          path = pathlib.Path("v1/index.json")
+          if not path.is_file():
+              sys.exit("Missing v1/index.json")
+
+          raw = path.read_bytes()
+          if len(raw) > 4 * 1024 * 1024:
+              sys.exit("v1/index.json exceeds 4 MiB limit")
+          if raw.startswith(b"\xef\xbb\xbf"):
+              sys.exit("v1/index.json must not contain UTF-8 BOM")
+
+          doc = json.loads(raw.decode("utf-8"))
+          if not isinstance(doc, dict):
+              sys.exit("Index root must be a JSON object")
+
+          allowed_top = {"format", "schema_version", "plugins"}
+          unknown_top = set(doc.keys()) - allowed_top
+          if unknown_top:
+              sys.exit(f"Unknown top-level fields: {sorted(unknown_top)}")
+          if doc.get("format") != "xiaoji.plugin-index":
+              sys.exit("Invalid format field")
+          if doc.get("schema_version") != 1 or isinstance(doc.get("schema_version"), bool):
+              sys.exit("Invalid schema_version field")
+
+          plugins = doc.get("plugins")
+          if not isinstance(plugins, list) or len(plugins) > 256:
+              sys.exit("Invalid plugins array or exceeds 256 plugins")
+
+          seen_ids = set()
+          total_releases = 0
+          sha_re = re.compile(r"^[0-9a-f]{64}$")
+
+          for idx, plugin in enumerate(plugins):
+              if not isinstance(plugin, dict):
+                  sys.exit(f"plugins[{idx}] must be an object")
+              allowed_plugin = {"id", "name", "description", "author", "homepage", "releases"}
+              extra_p = set(plugin.keys()) - allowed_plugin
+              if extra_p:
+                  sys.exit(f"plugins[{idx}] has unknown fields: {sorted(extra_p)}")
+              pid = plugin.get("id")
+              if not isinstance(pid, str) or not pid or pid.lower().startswith("builtin."):
+                  sys.exit(f"plugins[{idx}] has invalid or reserved id")
+              key = pid.lower()
+              if key in seen_ids:
+                  sys.exit(f"Duplicate plugin id: {pid}")
+              seen_ids.add(key)
+
+              releases = plugin.get("releases")
+              if not isinstance(releases, list) or not (1 <= len(releases) <= 16):
+                  sys.exit(f"plugins[{idx}] ({pid}) must have 1..16 releases")
+
+              seen_versions = set()
+              for r_idx, rel in enumerate(releases):
+                  total_releases += 1
+                  if total_releases > 1024:
+                      sys.exit("Total releases exceed 1024 limit")
+                  if not isinstance(rel, dict):
+                      sys.exit(f"{pid} releases[{r_idx}] must be an object")
+                  allowed_rel = {
+                      "version", "url", "size", "sha256", "platform",
+                      "protocol", "kind", "mode", "interface", "capabilities", "withdrawn"
+                  }
+                  extra_r = set(rel.keys()) - allowed_rel
+                  if extra_r:
+                      sys.exit(f"{pid} releases[{r_idx}] has unknown fields: {sorted(extra_r)}")
+                  ver = rel.get("version")
+                  if not isinstance(ver, str) or not ver or ver in seen_versions:
+                      sys.exit(f"{pid} releases[{r_idx}] has invalid or duplicate version")
+                  seen_versions.add(ver)
+
+                  url = rel.get("url")
+                  if not isinstance(url, str):
+                      sys.exit(f"{pid}@{ver} missing url")
+                  parts = urlsplit(url)
+                  if (
+                      parts.scheme != "https"
+                      or not parts.hostname
+                      or parts.hostname != parts.netloc
+                      or "." not in parts.hostname
+                      or parts.hostname == "localhost"
+                      or parts.hostname.endswith(".localhost")
+                      or parts.fragment
+                      or "#" in url
+                      or not parts.path.endswith(".xjplugin")
+                  ):
+                      sys.exit(f"{pid}@{ver} url violates normalized HTTPS rules: {url}")
+
+                  sha = rel.get("sha256")
+                  if not isinstance(sha, str) or not sha_re.match(sha):
+                      sys.exit(f"{pid}@{ver} has invalid sha256")
+
+          print(f"Validated v1/index.json: {len(plugins)} plugin(s), {total_releases} release(s).")
+          PY
+
+      - name: Assemble static Pages site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p _site/v1
+          touch _site/.nojekyll
+          cp v1/index.json _site/v1/index.json
+
+      - name: Configure GitHub Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

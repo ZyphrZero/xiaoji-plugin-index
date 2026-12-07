@@ -1,0 +1,5 @@
+*.xjplugin
+*.tmp
+_site/
+.DS_Store
+Thumbs.db
