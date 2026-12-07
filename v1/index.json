@@ -1,5 +1,55 @@
 {
   "format": "xiaoji.plugin-index",
   "schema_version": 1,
-  "plugins": []
+  "plugins": [
+    {
+      "author": "ZyphrZero",
+      "description": "使用已安装的 XiaojiDriver 虚拟 HID 设备输出键盘、鼠标按键和滚轮",
+      "homepage": "https://github.com/ZyphrZero/XiaojiDriver",
+      "id": "xiaoji.hid-xiaojidriver",
+      "name": "HID 驱动（XiaojiDriver）",
+      "releases": [
+        {
+          "capabilities": [
+            "keyboard",
+            "held_keys",
+            "mouse_buttons",
+            "wheel"
+          ],
+          "interface": "xiaoji.output/1.0",
+          "kind": "output_backend",
+          "mode": "live",
+          "platform": "x86_64-pc-windows-msvc",
+          "protocol": "1.0",
+          "sha256": "6938fa9fa5cbcb90250da65ec9cfc1127fed1e552e028dde80f0c1b3abeea7d2",
+          "size": 1772242,
+          "url": "https://github.com/ZyphrZero/xiaoji-plugin-index/releases/download/xiaoji.hid-xiaojidriver-v0.1.0/xiaoji.hid-xiaojidriver-0.1.0.xjplugin",
+          "version": "0.1.0"
+        }
+      ]
+    },
+    {
+      "author": "ZyphrZero",
+      "description": "监视所选剑网3区服，在确认开服时提醒。",
+      "id": "xiaoji.server-watch",
+      "name": "开服监控",
+      "releases": [
+        {
+          "capabilities": [
+            "alerts",
+            "network"
+          ],
+          "interface": "xiaoji.extension/1.0",
+          "kind": "extension",
+          "mode": "none",
+          "platform": "x86_64-pc-windows-msvc",
+          "protocol": "1.0",
+          "sha256": "807978d147d55fd6719f12d1855f257dfe9e29574d72726946f7e9df09e70cef",
+          "size": 3681979,
+          "url": "https://github.com/ZyphrZero/xiaoji-plugin-index/releases/download/xiaoji.server-watch-v0.2.0/xiaoji.server-watch-0.2.0.xjplugin",
+          "version": "0.2.0"
+        }
+      ]
+    }
+  ]
 }
